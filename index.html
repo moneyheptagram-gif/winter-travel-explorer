@@ -464,15 +464,35 @@
       background: var(--card);
       border: 1px dashed #cbd5e1;
       border-radius: 16px;
-      padding: 40px 20px;
+      padding: 36px 20px;
       text-align: center;
       color: var(--muted);
     }
 
     .empty-box h3 {
       color: var(--text);
-      margin-bottom: 6px;
-      font-size: 1.1rem;
+      margin-bottom: 8px;
+      font-size: 1.12rem;
+    }
+
+    .manual-loader {
+      margin-top: 18px;
+      padding: 16px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: inline-block;
+      max-width: 100%;
+    }
+
+    .manual-loader p {
+      font-size: 0.86rem;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .manual-loader input[type="file"] {
+      font-size: 0.88rem;
     }
 
     footer {
@@ -482,7 +502,6 @@
       color: var(--muted);
     }
 
-    /* 태블릿 및 모바일 반응형 */
     @media (max-width: 860px) {
       .filter-grid {
         grid-template-columns: repeat(2, 1fr);
@@ -623,89 +642,6 @@
   <script>
     (function () {
       const resultsContainer = document.getElementById("resultsContainer");
-
-      // data.js 로드 여부 확인
-      if (typeof TRAVEL_DATA === "undefined" || !Array.isArray(TRAVEL_DATA.products)) {
-        resultsContainer.innerHTML = `
-          <div class="empty-box">
-            <h3>데이터 파일(data.js)을 불러올 수 없습니다.</h3>
-            <p>index.html 파일과 data.js 파일이 같은 폴더에 있는지 확인해 주세요.</p>
-          </div>
-        `;
-        return;
-      }
-
-      // 1. 정상 상품 행만 추출 (하단 요약/빈 행 제거: 상품ID가 'TR'로 시작하고 국가/도시가 있는 데이터)
-      const allProducts = TRAVEL_DATA.products.filter(
-        (item) => item && typeof item.상품ID === "string" && item.상품ID.startsWith("TR") && item.국가 && item.도시
-      );
-
-      // 2. 관광명소 매핑 테이블 생성
-      // attractions의 명소ID는 "A001"~"A048" 형식, products의 추천명소ID는 "20,21,22,23" 숫자 형식
-      const attractionByNum = {};
-      const attractionById = {};
-      (TRAVEL_DATA.attractions || []).forEach((attr) => {
-        if (!attr || !attr.명소ID) return;
-        attractionById[attr.명소ID] = attr;
-        const num = parseInt(String(attr.명소ID).replace(/\D/g, ""), 10);
-        if (!isNaN(num)) {
-          attractionByNum[num] = attr;
-        }
-      });
-
-      // 가격 누락 여부 판별 함수 (항공료 또는 숙박비 누락 시 예산 추천 제외)
-      function isPriceMissing(p) {
-        return (
-          p.왕복항공료_1인_원 === null ||
-          p.왕복항공료_1인_원 === undefined ||
-          p.숙박비_1실3박_2인_원 === null ||
-          p.숙박비_1실3박_2인_원 === undefined ||
-          p.예상총경비_1인_원 === null ||
-          p.예상총경비_1인_원 === undefined ||
-          p.가격정보상태 === "가격 확인 필요"
-        );
-      }
-
-      // 숫자 원화 포맷
-      function formatWon(val) {
-        if (val === null || val === undefined || isNaN(val)) return "누락 (확인 필요)";
-        return Math.round(Number(val)).toLocaleString("ko-KR") + "원";
-      }
-
-      // HTML 이스케이프
-      function escapeHtml(str) {
-        if (str === null || str === undefined) return "";
-        return String(str)
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#39;");
-      }
-
-      // 추천 관광명소 4곳 가져오기
-      function getRecommendedAttractions(p) {
-        if (!p.추천명소ID) return [];
-        const ids = String(p.추천명소ID)
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-
-        const list = [];
-        ids.forEach((rawId) => {
-          if (attractionById[rawId]) {
-            list.push(attractionById[rawId]);
-          } else {
-            const num = parseInt(rawId, 10);
-            if (!isNaN(num) && attractionByNum[num]) {
-              list.push(attractionByNum[num]);
-            }
-          }
-        });
-        return list.slice(0, 4);
-      }
-
-      // DOM 요소
       const filterDate = document.getElementById("filterDate");
       const filterCountry = document.getElementById("filterCountry");
       const filterCity = document.getElementById("filterCity");
@@ -720,9 +656,171 @@
       const statAvgPrice = document.getElementById("statAvgPrice");
       const statMissingCount = document.getElementById("statMissingCount");
 
-      // 셀렉트 박스 옵션 채우기
+      let allProducts = [];
+      let attractionByNum = {};
+      let attractionById = {};
+
+      // 다양한 전역 변수명 또는 데이터 구조를 안전하게 감지
+      function resolveLoadedData() {
+        if (typeof TRAVEL_DATA !== "undefined" && TRAVEL_DATA) return TRAVEL_DATA;
+        if (typeof window.TRAVEL_DATA !== "undefined" && window.TRAVEL_DATA) return window.TRAVEL_DATA;
+        if (typeof travelData !== "undefined" && travelData) return travelData;
+        if (typeof window.travelData !== "undefined" && window.travelData) return window.travelData;
+        if (typeof DATA !== "undefined" && DATA) return DATA;
+        if (typeof window.DATA !== "undefined" && window.DATA) return window.DATA;
+        return null;
+      }
+
+      // data.js 파일을 직접 선택했을 때 파싱하는 보조 함수 (기존 data.js 수정 불필요)
+      function parseDataJsText(jsText) {
+        try {
+          const clean = jsText
+            .replace(/^\uFEFF/, "")
+            .replace(/^\s*(const|let|var)\s+[a-zA-Z0-9_$]+\s*=\s*/, "")
+            .replace(/;\s*$/, "");
+          return JSON.parse(clean);
+        } catch (err) {
+          try {
+            const fn = new Function(jsText + "\n; return typeof TRAVEL_DATA !== 'undefined' ? TRAVEL_DATA : (typeof travelData !== 'undefined' ? travelData : null);");
+            return fn();
+          } catch (e) {
+            return null;
+          }
+        }
+      }
+
+      function setupData(rawData) {
+        const productsRaw = Array.isArray(rawData)
+          ? rawData
+          : Array.isArray(rawData.products)
+          ? rawData.products
+          : [];
+
+        const attractionsRaw = !Array.isArray(rawData) && Array.isArray(rawData.attractions)
+          ? rawData.attractions
+          : [];
+
+        // 실제 유효한 여행상품 행만 추출 (빈 행 및 하단 엑셀 통계 행 제외)
+        allProducts = productsRaw.filter((item) => {
+          if (!item || typeof item !== "object") return false;
+          const id = String(item.상품ID || "").trim();
+          return id !== "" && item.국가 && item.도시 && item.출발일;
+        });
+
+        attractionByNum = {};
+        attractionById = {};
+        attractionsRaw.forEach((attr) => {
+          if (!attr || !attr.명소ID) return;
+          const idStr = String(attr.명소ID).trim();
+          attractionById[idStr] = attr;
+          const num = parseInt(idStr.replace(/\D/g, ""), 10);
+          if (!isNaN(num)) {
+            attractionByNum[num] = attr;
+          }
+        });
+      }
+
+      function showMissingDataGuide(extraMsg) {
+        resultsContainer.innerHTML = `
+          <div class="empty-box">
+            <h3>⚠️ 여행 데이터(data.js)가 아직 연결되지 않았습니다.</h3>
+            <p>${extraMsg || "index.html 파일과 data.js 파일이 서로 다른 폴더에 있거나, 파일 이름이 다른 경우 화면에 값이 표시되지 않습니다."}</p>
+            <div class="manual-loader">
+              <p><strong>해결 방법:</strong> 두 파일을 같은 폴더에 두거나, 아래 버튼으로 <strong>data.js</strong> 파일을 직접 선택해 바로 불러오세요.</p>
+              <input type="file" id="manualFileInput" accept=".js,.json" />
+            </div>
+          </div>
+        `;
+
+        const fileInput = document.getElementById("manualFileInput");
+        if (fileInput) {
+          fileInput.addEventListener("change", function (e) {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (evt) {
+              const parsed = parseDataJsText(evt.target.result);
+              if (parsed) {
+                setupData(parsed);
+                if (allProducts.length > 0) {
+                  initFilters();
+                  render();
+                  return;
+                }
+              }
+              showMissingDataGuide("선택한 파일에서 여행상품 데이터를 찾지 못했습니다. week14.xlsx에서 변환한 data.js 파일인지 확인해 주세요.");
+            };
+            reader.readAsText(file, "UTF-8");
+          });
+        }
+      }
+
+      // 가격 누락 여부 판별 함수 (항공료 또는 숙박비 누락 시 예산 추천 제외)
+      function isPriceMissing(p) {
+        const air = p.왕복항공료_1인_원;
+        const hotel = p.숙박비_1실3박_2인_원;
+        const total = p.예상총경비_1인_원;
+        return (
+          air === null ||
+          air === undefined ||
+          air === "" ||
+          isNaN(Number(air)) ||
+          hotel === null ||
+          hotel === undefined ||
+          hotel === "" ||
+          isNaN(Number(hotel)) ||
+          total === null ||
+          total === undefined ||
+          total === "" ||
+          isNaN(Number(total)) ||
+          String(p.가격정보상태 || "").trim() === "가격 확인 필요"
+        );
+      }
+
+      function formatWon(val) {
+        if (val === null || val === undefined || val === "" || isNaN(Number(val))) {
+          return "누락 (확인 필요)";
+        }
+        return Math.round(Number(val)).toLocaleString("ko-KR") + "원";
+      }
+
+      function escapeHtml(str) {
+        if (str === null || str === undefined) return "";
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function getRecommendedAttractions(p) {
+        if (!p.추천명소ID) return [];
+        const ids = String(p.추천명소ID)
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+        const list = [];
+        ids.forEach((rawId) => {
+          if (attractionById[rawId]) {
+            list.push(attractionById[rawId]);
+          } else {
+            const num = parseInt(rawId.replace(/\D/g, ""), 10);
+            if (!isNaN(num) && attractionByNum[num]) {
+              list.push(attractionByNum[num]);
+            }
+          }
+        });
+        return list.slice(0, 4);
+      }
+
       function initFilters() {
-        const dates = [...new Set(allProducts.map((p) => p.출발일))].sort();
+        filterDate.innerHTML = '<option value="">전체 출발일</option>';
+        filterCountry.innerHTML = '<option value="">전체 국가</option>';
+        filterTheme.innerHTML = '<option value="">전체 테마</option>';
+
+        const dates = [...new Set(allProducts.map((p) => String(p.출발일).trim()))].sort();
         dates.forEach((d) => {
           const opt = document.createElement("option");
           opt.value = d;
@@ -730,7 +828,7 @@
           filterDate.appendChild(opt);
         });
 
-        const countries = [...new Set(allProducts.map((p) => p.국가))];
+        const countries = [...new Set(allProducts.map((p) => String(p.국가).trim()))];
         countries.forEach((c) => {
           const opt = document.createElement("option");
           opt.value = c;
@@ -740,11 +838,14 @@
 
         updateCityOptions();
 
-        // 개별 테마 키워드 추출 (예: "먹거리·쇼핑·휴양" -> "먹거리", "쇼핑", "휴양")
         const themeSet = new Set();
         allProducts.forEach((p) => {
           if (p.여행테마) {
-            p.여행테마.split("·").forEach((t) => themeSet.add(t.trim()));
+            String(p.여행테마)
+              .split("·")
+              .forEach((t) => {
+                if (t.trim()) themeSet.add(t.trim());
+              });
           }
         });
         [...themeSet].forEach((t) => {
@@ -755,14 +856,13 @@
         });
       }
 
-      // 국가 선택에 따른 도시 옵션 연동
       function updateCityOptions() {
         const selectedCountry = filterCountry.value;
         const prevCity = filterCity.value;
         const filtered = selectedCountry
-          ? allProducts.filter((p) => p.국가 === selectedCountry)
+          ? allProducts.filter((p) => String(p.국가).trim() === selectedCountry)
           : allProducts;
-        const cities = [...new Set(filtered.map((p) => p.도시))];
+        const cities = [...new Set(filtered.map((p) => String(p.도시).trim()))];
 
         filterCity.innerHTML = '<option value="">전체 도시</option>';
         cities.forEach((city) => {
@@ -777,28 +877,30 @@
         }
       }
 
-      // 카드 HTML 생성
       function renderProductCard(p, missing) {
         const attractions = getRecommendedAttractions(p);
-        const attrHtml = attractions
-          .map(
-            (a) => `
-            <div class="attraction-item">
-              <div>
-                <div class="attr-header">
-                  <span class="attr-name">${escapeHtml(a.명소명)}</span>
-                  <span class="attr-meta">${escapeHtml(a.여행테마)}</span>
-                </div>
-                <p class="attr-desc">${escapeHtml(a.소개)}</p>
-              </div>
-              <div class="attr-footer">
-                <span>⏱ 예상 체류시간: ${escapeHtml(a.예상체류시간_시간)}시간</span>
-                <a class="attr-link" href="${escapeHtml(a.정보URL)}" target="_blank" rel="noopener noreferrer">공식/관광 정보 ↗</a>
-              </div>
-            </div>
-          `
-          )
-          .join("");
+        const attrHtml =
+          attractions.length > 0
+            ? attractions
+                .map(
+                  (a) => `
+                  <div class="attraction-item">
+                    <div>
+                      <div class="attr-header">
+                        <span class="attr-name">${escapeHtml(a.명소명)}</span>
+                        <span class="attr-meta">${escapeHtml(a.여행테마)}</span>
+                      </div>
+                      <p class="attr-desc">${escapeHtml(a.소개)}</p>
+                    </div>
+                    <div class="attr-footer">
+                      <span>⏱ 예상 체류시간: ${escapeHtml(a.예상체류시간_시간)}시간</span>
+                      <a class="attr-link" href="${escapeHtml(a.정보URL)}" target="_blank" rel="noopener noreferrer">공식/관광 정보 ↗</a>
+                    </div>
+                  </div>
+                `
+                )
+                .join("")
+            : `<p style="font-size:0.86rem; color:#64748b;">연결된 추천 명소 데이터가 없습니다.</p>`;
 
         return `
           <article class="product-card ${missing ? "missing-price" : ""}">
@@ -811,7 +913,7 @@
                   ${
                     missing
                       ? '<span class="tag status-warn">⚠️ 가격 확인 필요 (예산 추천 제외)</span>'
-                      : `<span class="tag">${escapeHtml(p.가격정보상태)}</span>`
+                      : `<span class="tag">${escapeHtml(p.가격정보상태 || "계획용 추정치")}</span>`
                   }
                 </div>
                 <h3 class="product-title">${escapeHtml(p.상품명)}</h3>
@@ -867,9 +969,137 @@
         `;
       }
 
-      // 검색 실행 및 렌더링
       function render() {
+        if (allProducts.length === 0) {
+          showMissingDataGuide();
+          return;
+        }
+
         const dateVal = filterDate.value;
         const countryVal = filterCountry.value;
         const cityVal = filterCity.value;
-        const
+        const themeVal = filterTheme.value;
+        const budgetRaw = filterBudget.value.trim();
+        const budgetVal = budgetRaw !== "" ? Number(budgetRaw) : null;
+        const flightVal = filterFlight.value !== "" ? Number(filterFlight.value) : null;
+        const showMissing = toggleMissing.checked;
+
+        const baseMatched = allProducts.filter((p) => {
+          if (dateVal && String(p.출발일).trim() !== dateVal) return false;
+          if (countryVal && String(p.국가).trim() !== countryVal) return false;
+          if (cityVal && String(p.도시).trim() !== cityVal) return false;
+          if (themeVal && !String(p.여행테마 || "").includes(themeVal)) return false;
+          if (flightVal !== null && Number(p.비행시간_편도_시간) > flightVal) return false;
+          return true;
+        });
+
+        const validProducts = baseMatched.filter((p) => {
+          if (isPriceMissing(p)) return false;
+          if (budgetVal !== null && !isNaN(budgetVal) && Number(p.예상총경비_1인_원) > budgetVal) {
+            return false;
+          }
+          return true;
+        });
+
+        const missingProducts = baseMatched.filter((p) => isPriceMissing(p));
+
+        statValidCount.textContent = `${validProducts.length}건`;
+        statMissingCount.textContent = `${missingProducts.length}건`;
+
+        if (validProducts.length > 0) {
+          const sum = validProducts.reduce((acc, cur) => acc + Number(cur.예상총경비_1인_원), 0);
+          const avg = Math.round(sum / validProducts.length);
+          statAvgPrice.textContent = `${avg.toLocaleString("ko-KR")}원`;
+        } else {
+          statAvgPrice.textContent = "-";
+        }
+
+        const visibleMissing = showMissing ? missingProducts : [];
+
+        if (validProducts.length === 0 && visibleMissing.length === 0) {
+          resultsContainer.innerHTML = `
+            <div class="empty-box">
+              <h3>조건에 맞는 여행상품이 없습니다.</h3>
+              <p>1인 예산 상한을 높이거나 출발일·국가·비행시간 조건을 변경해 다시 검색해 보세요.</p>
+            </div>
+          `;
+          return;
+        }
+
+        let html = "";
+
+        if (validProducts.length > 0) {
+          html += `
+            <h2 class="section-title">
+              추천 여행상품 목록 <span class="badge-count">${validProducts.length}건</span>
+            </h2>
+            <div class="product-list">
+              ${validProducts.map((p) => renderProductCard(p, false)).join("")}
+            </div>
+          `;
+        } else {
+          html += `
+            <div class="empty-box" style="margin-bottom: 20px;">
+              <h3>예산 조건을 충족하는 확정 가격 여행상품이 없습니다.</h3>
+              <p>아래 ‘가격 확인 필요’ 상품은 항공료 또는 숙박비가 누락되어 예산 추천에서 제외되었습니다.</p>
+            </div>
+          `;
+        }
+
+        if (visibleMissing.length > 0) {
+          html += `
+            <h2 class="section-title">
+              가격 확인 필요 상품 (예산 추천 제외) <span class="badge-count warn">${visibleMissing.length}건</span>
+            </h2>
+            <div class="product-list">
+              ${visibleMissing.map((p) => renderProductCard(p, true)).join("")}
+            </div>
+          `;
+        }
+
+        resultsContainer.innerHTML = html;
+      }
+
+      filterCountry.addEventListener("change", () => {
+        updateCityOptions();
+        render();
+      });
+      filterDate.addEventListener("change", render);
+      filterCity.addEventListener("change", render);
+      filterTheme.addEventListener("change", render);
+      filterFlight.addEventListener("change", render);
+      toggleMissing.addEventListener("change", render);
+      searchBtn.addEventListener("click", render);
+
+      filterBudget.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") render();
+      });
+
+      resetBtn.addEventListener("click", () => {
+        filterDate.value = "";
+        filterCountry.value = "";
+        updateCityOptions();
+        filterCity.value = "";
+        filterTheme.value = "";
+        filterBudget.value = "";
+        filterFlight.value = "";
+        toggleMissing.checked = true;
+        render();
+      });
+
+      // 초기 로드 실행
+      const loaded = resolveLoadedData();
+      if (loaded) {
+        setupData(loaded);
+      }
+
+      if (allProducts.length > 0) {
+        initFilters();
+        render();
+      } else {
+        showMissingDataGuide();
+      }
+    })();
+  </script>
+</body>
+</html>
